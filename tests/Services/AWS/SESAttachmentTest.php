@@ -60,11 +60,24 @@ class SESAttachmentTest extends TestCase
         );
     }
 
-    public function test_an_extension_outside_the_map_is_kept_and_the_path_gives_the_type(): void
+    public function test_an_extension_outside_the_map_gains_the_path_extension(): void
     {
         $this->assertSame(
-            ['audit.log', 'text/plain'],
+            ['audit.log.txt', 'text/plain'],
             SES::resolveAttachmentType('audit.log', 'stored.txt', 'irrelevant bytes')
+        );
+    }
+
+    public function test_a_timestamp_in_the_name_does_not_hide_the_pdf_extension(): void
+    {
+        // Email letters are saved as "<subject> - <microtime>.pdf" and reach SES without ".pdf"
+        $this->assertSame(
+            ['testing for claim - 1795692118.3012.pdf', 'application/pdf'],
+            SES::resolveAttachmentType(
+                'testing for claim - 1795692118.3012',
+                'testing for claim - 1795692118.3012.pdf',
+                'irrelevant bytes'
+            )
         );
     }
 
