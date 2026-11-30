@@ -441,8 +441,10 @@ class SES
     /**
      * Content type from the file name's extension, else the file's path (S3 key), else the bytes.
      *
-     * Returns [fileName, contentType]. A name that already has an extension is kept as it is,
-     * even one outside the map; only a name without one gains the path's or detected extension.
+     * Returns [fileName, contentType]. A name whose extension is in the map is kept as it is.
+     * Otherwise the path's extension is appended, since a dot inside the name (e.g.
+     * "report - 1795692118.3012") is not a real extension; only when the path has none
+     * does a name without an extension gain the detected one.
      */
     public static function resolveAttachmentType(string $fileName, string $pathName, ?string $rawContent): array
     {
@@ -455,7 +457,7 @@ class SES
         $pathExtension = self::fileExtension($pathName);
 
         if (isset(self::ATTACHMENT_MIME_TYPES[$pathExtension])) {
-            return [$extension ? $fileName : $fileName.'.'.$pathExtension, self::ATTACHMENT_MIME_TYPES[$pathExtension]];
+            return [$fileName.'.'.$pathExtension, self::ATTACHMENT_MIME_TYPES[$pathExtension]];
         }
 
         $detected = $rawContent ? (new \finfo(FILEINFO_MIME_TYPE))->buffer($rawContent) : false;
