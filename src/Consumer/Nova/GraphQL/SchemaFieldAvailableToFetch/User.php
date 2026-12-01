@@ -36,6 +36,15 @@ class User extends AbstractSchema
         return $this->queryName;
     }
 
+    /**
+     * Upload As Document saves the letter against the adjuster of each row, so
+     * the adjuster's id is fetched even when the template does not use it.
+     */
+    public function getRequiredPlaceholdersForPostAction(string $postAction): array
+    {
+        return $postAction === 'uploadAsDocument' ? ['AdjusterId'] : [];
+    }
+
     private function initializeFieldMapping(): array
     {
         return array_merge(

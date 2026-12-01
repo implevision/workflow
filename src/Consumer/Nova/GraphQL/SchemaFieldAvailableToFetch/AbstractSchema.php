@@ -98,6 +98,16 @@ class AbstractSchema
         return [];
     }
 
+    /**
+     * Placeholders always fetched when a Workflow Output action has the given post
+     * action, so the post action knows which record each row is (e.g. the adjuster
+     * a document is saved against).
+     */
+    public function getRequiredPlaceholdersForPostAction(string $postAction): array
+    {
+        return [];
+    }
+
     public function getRecordsFromResponse(array $response): array
     {
         return [];

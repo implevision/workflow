@@ -5,6 +5,7 @@ namespace Taurus\Workflow\Consumer\Nova;
 use App\Helpers\AwsS3Helper;
 use App\Models\HoldingCompany;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -92,5 +93,33 @@ class Helper
     public static function parseCompanyLogo(): string
     {
         return AwsS3Helper::companyLogoUrl();
+    }
+
+    /**
+     * The image at $url as a data: URI, for renderers that cannot load remote
+     * images (Dompdf). '' when it cannot be fetched or is not an image.
+     */
+    public static function generateDataImage(string $url): string
+    {
+        if ($url === '' || str_starts_with($url, 'data:')) {
+            return $url;
+        }
+
+        try {
+            $response = Http::timeout(10)->get($url);
+            $mimeType = strtolower(trim(explode(';', (string) $response->header('Content-Type'))[0]));
+
+            if (! $response->successful() || ! str_starts_with($mimeType, 'image/')) {
+                Log::warning('NOVA_WORKFLOW: logo could not be inlined', ['status' => $response->status(), 'type' => $mimeType]);
+
+                return '';
+            }
+
+            return 'data:'.$mimeType.';base64,'.base64_encode($response->body());
+        } catch (\Throwable $e) {
+            Log::warning('NOVA_WORKFLOW: logo could not be fetched', ['error' => $e->getMessage()]);
+
+            return '';
+        }
     }
 }

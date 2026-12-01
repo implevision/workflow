@@ -438,6 +438,16 @@ abstract class AbstractDispatchService
             )));
         }
 
+        // A post action may need to know which record each row is (e.g. the adjuster a
+        // document is saved against). Only schemas that define the hook take part.
+        if ($actionType == 'WORKFLOW_OUTPUT' && ! empty($actionPayload['postAction'])
+            && method_exists($this->moduleSchema(), 'getRequiredPlaceholdersForPostAction')) {
+            $listOfRequiredData = array_values(array_unique(array_merge(
+                $listOfRequiredData,
+                $this->moduleSchema()->getRequiredPlaceholdersForPostAction((string) $actionPayload['postAction'])
+            )));
+        }
+
         if ($actionType == 'EMAIL' && strtoupper($actionPayload['emailRecipient']) != 'CUSTOM') {
             $listOfRequiredData[] = $listOfMandateData[] = ucfirst($actionPayload['emailRecipient']);
         }
