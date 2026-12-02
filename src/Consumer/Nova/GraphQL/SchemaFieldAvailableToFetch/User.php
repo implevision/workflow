@@ -24,6 +24,13 @@ class User extends AbstractSchema
     {
         $this->queryPath = '.'.$this->queryName;
         $this->fieldMapping = $this->initializeFieldMapping();
+
+        // The `user` query is guarded (sanctum / service_api_key); the workflow
+        // authenticates with Nova's service API key (WORKFLOW_GRAPHQL_BEARER_TOKEN).
+        $token = config('workflow.graphql_bearer_token');
+        if ($token) {
+            $this->headers['Authorization'] = 'Bearer '.$token;
+        }
     }
 
     public function getFieldMapping(): array
@@ -56,12 +63,24 @@ class User extends AbstractSchema
         );
     }
 
+    /**
+     * jq filter for a value, emitted as JSON (`| tojson`).
+     *
+     * The dispatcher json_decodes what jq prints, so a raw "02134" (ZIP) or
+     * "0012345" (licence number) would come back as an int and lose its leading
+     * zeros. As JSON it decodes to the exact string; null stays null.
+     */
+    private function jq(string $path): string
+    {
+        return "{$this->queryPath}.{$path} | tojson";
+    }
+
     /** A plain `user.<field>` value. */
     private function field(string $graphQLField, ?string $callback = null): array
     {
         $mapping = [
             'GraphQLschemaToReplace' => [$graphQLField => null],
-            'jqFilter' => "{$this->queryPath}.{$graphQLField}",
+            'jqFilter' => $this->jq($graphQLField),
         ];
 
         if ($callback) {
@@ -76,7 +95,7 @@ class User extends AbstractSchema
     {
         return [
             'GraphQLschemaToReplace' => [$relation => [$graphQLField => null]],
-            'jqFilter' => "{$this->queryPath}.{$relation}.{$graphQLField}",
+            'jqFilter' => $this->jq("{$relation}.{$graphQLField}"),
         ];
     }
 
