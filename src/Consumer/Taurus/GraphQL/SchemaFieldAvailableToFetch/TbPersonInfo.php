@@ -355,6 +355,21 @@ class TbPersonInfo extends AbstractSchema
             'jqFilter' => "{$this->queryPath}.agentUser.username",
         ];
 
+        $fieldMapping['AgentBrandedCompany'] = [
+            'GraphQLschemaToReplace' => [
+                'userAgent' => [
+                    'agency' => [
+                        'brandedCompany' => [
+                            'company' => [
+                                'companyName' => null,
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+            'jqFilter' => "{$this->queryPath}.userAgent?.agency?.brandedCompany?[0]?.company?.companyName",
+        ];
+
         $fieldMapping['CeRejectionReason'] = [
             'GraphQLschemaToReplace' => [
                 'id' => null,
