@@ -2,6 +2,7 @@
 
 namespace Taurus\Workflow\Consumer\Taurus\GraphQL\SchemaFieldAvailableToFetch;
 
+use Illuminate\Support\Facades\DB;
 use Taurus\Workflow\Consumer\Taurus\Helper;
 
 class TbPersonInfo extends AbstractSchema
@@ -334,6 +335,35 @@ class TbPersonInfo extends AbstractSchema
                 'wyoUpn' => null,
             ],
             'jqFilter' => "{$this->queryPath}.wyoUpn",
+        ];
+
+        $fieldMapping['AgentName'] = [
+            'GraphQLschemaToReplace' => [
+                'agentUser' => [
+                    'screenName' => null,
+                ],
+            ],
+            'jqFilter' => "{$this->queryPath}.agentUser.screenName",
+        ];
+
+        $fieldMapping['AgentUserName'] = [
+            'GraphQLschemaToReplace' => [
+                'agentUser' => [
+                    'username' => null,
+                ],
+            ],
+            'jqFilter' => "{$this->queryPath}.agentUser.username",
+        ];
+
+        $fieldMapping['CeRejectionReason'] = [
+            'GraphQLschemaToReplace' => [
+                'id' => null,
+                'agentUser' => [
+                    'id' => null,
+                ],
+            ],
+            'jqFilter' => "{$this->queryPath}",
+            'parseResultCallback' => 'parseLatestCeRejectionReason',
         ];
 
         $fieldMapping['User'] = [
@@ -810,5 +840,47 @@ class TbPersonInfo extends AbstractSchema
     public function parsePhoneNumber($phoneNumber)
     {
         return $phoneNumber ? Helper::formatPhone($phoneNumber) : $phoneNumber;
+    }
+
+    /**
+     * Reason entered on the most recently rejected CE license of this producer.
+     * Matches CE rows filed under this person (agency) or by its own login user (agent).
+     *
+     * metadata.reason holds the CECANCELLATION app code (e.g. NOTBASICFLOOD), so it is
+     * resolved to s_AppCodeNameForDisplay - by n_AppCodeId_FK first, then by code name
+     * for legacy rows. Free text ("Other") has no app code and is returned as is.
+     */
+    public function parseLatestCeRejectionReason($producer): ?string
+    {
+        $personInfoId = $producer['id'] ?? null;
+        if (empty($personInfoId)) {
+            return null;
+        }
+
+        $agentUserId = $producer['agentUser']['id'] ?? null;
+
+        $reasonExpression = 'COALESCE(cl.metadata->>"$.reason", cl.metadata->>"$.reson")';
+
+        $reason = DB::table('ce_licenses as cl')
+            ->leftJoin('tb_appcodes as acPk', 'acPk.n_AppCodeId_PK', '=', 'cl.n_AppCodeId_FK')
+            ->where(function ($query) use ($personInfoId, $agentUserId) {
+                $query->where('cl.person_id', $personInfoId);
+
+                if ($agentUserId) {
+                    $query->orWhere('cl.user_id', $agentUserId);
+                }
+            })
+            ->whereRaw('UPPER(cl.metadata->>"$.status") IN (?, ?)', ['REJECTED', 'REJECT'])
+            ->orderByDesc('cl.updated_date')
+            ->orderByDesc('cl.id')
+            ->value(DB::raw("COALESCE(
+                NULLIF(acPk.s_AppCodeNameForDisplay, ''),
+                (SELECT acName.s_AppCodeNameForDisplay FROM tb_appcodes acName
+                    WHERE acName.s_AppCodeName = {$reasonExpression}
+                    AND acName.s_AppCodeNameForDisplay <> '' LIMIT 1),
+                {$reasonExpression}
+            )"));
+
+        return $reason !== null && $reason !== '' ? $reason : null;
     }
 }
