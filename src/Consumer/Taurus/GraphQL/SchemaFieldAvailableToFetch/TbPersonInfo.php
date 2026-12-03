@@ -321,6 +321,12 @@ class TbPersonInfo extends AbstractSchema
             'parseResultCallback' => 'getTodaysDate',
         ];
 
+        $fieldMapping['CurrentYear'] = [
+            'GraphQLschemaToReplace' => [],
+            'jqFilter' => '',
+            'parseResultCallback' => 'getCurrentYear',
+        ];
+
         $fieldMapping['AgentPortalUrl'] = [
             'GraphQLschemaToReplace' => [
                 'agentInfo' => [
@@ -353,6 +359,21 @@ class TbPersonInfo extends AbstractSchema
                 ],
             ],
             'jqFilter' => "{$this->queryPath}.agentUser.username",
+        ];
+
+        $fieldMapping['AgentBrandedCompany'] = [
+            'GraphQLschemaToReplace' => [
+                'userAgent' => [
+                    'agency' => [
+                        'brandedCompany' => [
+                            'company' => [
+                                'companyName' => null,
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+            'jqFilter' => "{$this->queryPath}.userAgent?.agency?.brandedCompany?[0]?.company?.companyName",
         ];
 
         $fieldMapping['CeRejectionReason'] = [
@@ -726,6 +747,11 @@ class TbPersonInfo extends AbstractSchema
     public function getTodaysDate(): string
     {
         return Helper::getTodaysDate();
+    }
+
+    public function getCurrentYear(): string
+    {
+        return date('Y');
     }
 
     public function generatePresignedUrlForStatementSheet(array $agentStatementMasterData): array
