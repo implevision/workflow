@@ -339,7 +339,16 @@ class Helper
             \Log::info('WORKFLOW - failed to fetch logo ', (array) $brandedCompanyArr);
         }
 
-        if ($logoHasPublicUrl) {
+        return self::resolveLogoUrl($logo, $logoHasPublicUrl);
+    }
+
+    /**
+     * Turns a stored company logo into a URL an email can load: a public logo URL is
+     * returned as is, any other logo is signed as a temporary S3 URL.
+     */
+    public static function resolveLogoUrl($logo, bool $isPublicUrl = false)
+    {
+        if ($isPublicUrl) {
             return $logo;
         }
 

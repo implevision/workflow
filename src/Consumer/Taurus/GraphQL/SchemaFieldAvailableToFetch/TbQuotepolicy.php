@@ -4,6 +4,7 @@ namespace Taurus\Workflow\Consumer\Taurus\GraphQL\SchemaFieldAvailableToFetch;
 
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Taurus\Workflow\Consumer\Taurus\Helper;
 
 class TbQuotepolicy extends AbstractSchema
@@ -26,6 +27,12 @@ class TbQuotepolicy extends AbstractSchema
      * @var string|null The path of the query associated with this class.
      */
     protected $queryPath;
+
+    /**
+     * Company candidates already read from the core DB, keyed by level and id, so
+     * WYOCompanyName and CompanyLogo (and records sharing an agency/product) reuse them.
+     */
+    protected array $companyCache = [];
 
     public function __construct()
     {
@@ -111,6 +118,28 @@ class TbQuotepolicy extends AbstractSchema
                 'jqFilter' => "{$this->queryPath}.agencyPersonId",
                 'parseResultCallback' => 'getAgencyPhoneNumber',
             ],
+            // Quotes live in the agent DB, the company is resolved from the core DB in the callback
+            'WYOCompanyName' => [
+                'GraphQLschemaToReplace' => [
+                    'agencyPersonId' => null,
+                    'productId' => null,
+                ],
+                'jqFilter' => "{$this->queryPath}",
+                'parseResultCallback' => 'getWYOCompanyName',
+            ],
+            'CompanyLogo' => [
+                'GraphQLschemaToReplace' => [
+                    'agencyPersonId' => null,
+                    'productId' => null,
+                ],
+                'jqFilter' => "{$this->queryPath}",
+                'parseResultCallback' => 'getCompanyLogo',
+            ],
+            'CurrentYear' => [
+                'GraphQLschemaToReplace' => [],
+                'jqFilter' => '',
+                'parseResultCallback' => 'getCurrentYear',
+            ],
         ];
 
         return $this->wrapFieldMappingSchemaUnderData($fieldMapping);
@@ -162,5 +191,93 @@ class TbQuotepolicy extends AbstractSchema
     protected function coreDB(): ConnectionInterface
     {
         return DB::connection(getWorkflowDBConnection());
+    }
+
+    public function getCurrentYear(): string
+    {
+        return date('Y');
+    }
+
+    /**
+     * WYO company name of the quote: the agency's branded company name, else the
+     * product's holding company name, else the default holding company name.
+     */
+    public function getWYOCompanyName($quote): string
+    {
+        foreach ($this->getCompanySources($quote) as $company) {
+            if (! empty($company['name'])) {
+                return (string) $company['name'];
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Company logo of the quote, picked in the same order as getWYOCompanyName(). A
+     * public logo URL wins over a private one at each level, and a private one is
+     * signed as a temporary S3 URL (see Helper::resolveLogoUrl()).
+     */
+    public function getCompanyLogo($quote): string
+    {
+        foreach ($this->getCompanySources($quote) as $company) {
+            if (! empty($company['public_logo'])) {
+                return (string) Helper::resolveLogoUrl($company['public_logo'], true);
+            }
+
+            if (! empty($company['logo'])) {
+                return (string) Helper::resolveLogoUrl($company['logo']);
+            }
+        }
+
+        Log::info('WORKFLOW - failed to fetch logo for quote', (array) $quote);
+
+        return '';
+    }
+
+    /**
+     * Company candidates for the quote, most specific first, each as
+     * ['name' => ..., 'logo' => ..., 'public_logo' => ...]. Read from the core DB.
+     * Yielded lazily, so later levels are only queried when an earlier one lacks the field.
+     */
+    protected function getCompanySources($quote): \Generator
+    {
+        $quote = is_array($quote) ? $quote : [];
+        $agencyPersonId = (int) ($quote['agencyPersonId'] ?? 0);
+        $productId = (int) ($quote['productId'] ?? 0);
+
+        if ($agencyPersonId > 0) {
+            yield $this->companyCache['branded'][$agencyPersonId] ??= $this->toCompany(
+                $this->coreDB()->table('tb_personrelations as r')
+                    ->join('tb_companies as c', 'c.n_Personinfo_FK', '=', 'r.n_ParentPersonId_FK')
+                    ->where('r.n_ChildPersonId_FK', $agencyPersonId)
+                    ->where('r.s_RelationTypeCode', 'BRANDEDCMP')
+                    ->where('r.s_InverseRelationTypeCode', 'AGENCY')
+                    ->first(['c.s_CompanyName as name', 'c.logo_url as logo', 'c.public_logo_url as public_logo'])
+            );
+        }
+
+        if ($productId > 0) {
+            yield $this->companyCache['product'][$productId] ??= $this->toCompany(
+                $this->coreDB()->table('tb_products as p')
+                    ->join('tb_holdingcompanies as h', 'h.n_HoldingCompanyId_PK', '=', 'p.holding_company_id')
+                    ->where('p.n_ProductId_PK', $productId)
+                    ->first(['h.s_HoldingCompanyName as name', 'h.logo_url as logo', 'h.public_logo_url as public_logo'])
+            );
+        }
+
+        yield $this->companyCache['default'] ??= $this->toCompany(
+            $this->coreDB()->table('tb_holdingcompanies')
+                ->first(['s_HoldingCompanyName as name', 'logo_url as logo', 'public_logo_url as public_logo'])
+        );
+    }
+
+    private function toCompany(?object $row): array
+    {
+        return [
+            'name' => $row->name ?? null,
+            'logo' => $row->logo ?? null,
+            'public_logo' => $row->public_logo ?? null,
+        ];
     }
 }
